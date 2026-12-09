@@ -61,7 +61,7 @@ jobs:
       - name: Scan lockfiles
         run: |
           ./osv-scanner scan source -r --allow-no-lockfiles --format json \
-            --licenses="MIT,MIT-0,ISC,Apache-2.0,BSD-2-Clause,BSD-3-Clause,0BSD,Unlicense,CC0-1.0,CC-BY-3.0,CC-BY-4.0,BlueOak-1.0.0,Python-2.0,MPL-2.0,Zlib,BSD-2-Clause-Patent,FSL-1.1-MIT" \
+            --licenses="MIT,MIT-0,ISC,Apache-2.0,BSD-2-Clause,BSD-3-Clause,0BSD,Unlicense,CC0-1.0,CC-BY-3.0,CC-BY-4.0,BlueOak-1.0.0,Python-2.0,MPL-2.0,Zlib,BSD-2-Clause-Patent,Artistic-2.0,FSL-1.1-MIT" \
             . > osv.json || true
       - name: Evaluate
         run: |
