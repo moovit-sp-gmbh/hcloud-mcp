@@ -5,6 +5,9 @@
 # distroless/static: CA certificates + non-root user, no shell or package
 # manager. The binary is static (CGO_ENABLED=0), so nothing else is needed.
 FROM gcr.io/distroless/static-debian13:nonroot
+LABEL org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.vendor="MoovIT Software Products GmbH" \
+      org.opencontainers.image.source="https://github.com/moovit-sp-gmbh/hcloud-mcp"
 
 LABEL org.opencontainers.image.source="https://github.com/moovit-sp-gmbh/hcloud-mcp"
 LABEL org.opencontainers.image.description="An MCP for the helmut.cloud platform"
