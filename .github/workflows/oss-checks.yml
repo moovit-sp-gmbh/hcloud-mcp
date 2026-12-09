@@ -1,0 +1,83 @@
+# Security and license checks for the open-source release (HCLOUD-5358, HCLOUD-5363).
+# Needs no secrets: runs with GITHUB_TOKEN only.
+name: OSS checks
+
+on:
+  pull_request:
+  push:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    name: Secret scan (new commits)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks 8.30.1
+        run: |
+          curl -fsSLo gl.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gl.tgz" | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+      - name: Scan commits of this change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # ponytail: only new commits are gated; secrets already in history are tracked in the HCLOUD-5359 audit.
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE=HEAD~1; fi
+          ./gitleaks git --redact --no-banner --log-opts="$BASE..HEAD" .
+
+  sast:
+    name: Static analysis (new findings)
+    runs-on: ubuntu-latest
+    container: semgrep/semgrep:1.188.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Semgrep
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then BASE=HEAD~1; fi
+          semgrep scan --config p/default --error --metrics off --baseline-commit "$BASE"
+
+  dependencies:
+    name: Dependency licenses and vulnerabilities
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install osv-scanner 2.7.1
+        run: |
+          curl -fsSLo osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64
+          echo "fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner
+      - name: Scan lockfiles
+        run: |
+          ./osv-scanner scan source -r --allow-no-lockfiles --format json \
+            --licenses="MIT,MIT-0,ISC,Apache-2.0,BSD-2-Clause,BSD-3-Clause,0BSD,Unlicense,CC0-1.0,CC-BY-3.0,CC-BY-4.0,BlueOak-1.0.0,Python-2.0,MPL-2.0,Zlib,BSD-2-Clause-Patent,FSL-1.1-MIT" \
+            . > osv.json || true
+      - name: Evaluate
+        run: |
+          python3 - <<'PY'
+          import json, os
+          d = json.load(open("osv.json"))
+          bad, vulns = [], 0
+          for r in d.get("results", []):
+              for p in r.get("packages", []):
+                  if p.get("license_violations"):
+                      bad.append(f'{p["package"]["name"]}@{p["package"]["version"]}: {",".join(p["license_violations"])} ({r["source"]["path"]})')
+                  vulns += len(p.get("vulnerabilities") or [])
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as s:
+              s.write(f"Known vulnerabilities in dependencies: {vulns} (report only, see Dependabot)\n\n")
+              s.write("License violations:\n" + ("\n".join(f"- {b}" for b in bad) or "none") + "\n")
+          print("\n".join(bad))
+          # Licenses outside the allowlist block the change. Add a reviewed override to osv-scanner.toml if needed.
+          raise SystemExit(1 if bad else 0)
+          PY
